@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stream Grid</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a0a; font-family: 'Courier New', monospace; color: #e0e0e0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    background: #111;
+    border-bottom: 1px solid #222;
+    flex-shrink: 0;
+  }
+  .logo { font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #fff; }
+  .proxy-status { display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .status-txt { font-size: 11px; color: #22c55e; letter-spacing: 1px; }
+
+  .controls {
+    display: flex; gap: 8px; padding: 8px 16px; background: #0f0f0f;
+    border-bottom: 1px solid #1a1a1a; flex-wrap: wrap; align-items: center;
+    flex-shrink: 0;
+  }
+  .controls select, .controls input {
+    background: #1a1a1a; border: 1px solid #333; color: #ddd;
+    padding: 5px 10px; font-size: 11px; font-family: inherit;
+    border-radius: 4px; outline: none;
+  }
+  .controls input[type=text] { width: 220px; }
+  .controls input::placeholder { color: #555; }
+  .btn {
+    background: #1a1a1a; border: 1px solid #444; color: #ddd;
+    padding: 5px 14px; font-size: 11px; font-family: inherit;
+    border-radius: 4px; cursor: pointer; letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  .btn:hover { background: #252525; border-color: #666; }
+  .btn.primary { border-color: #22c55e; color: #22c55e; }
+  .btn.primary:hover { background: #22c55e22; }
+  .btn.danger { border-color: #ef4444; color: #ef4444; }
+  .btn.chat-toggle { border-color: #3b82f6; color: #3b82f6; }
+  .btn.chat-toggle:hover { background: #3b82f622; }
+  .slot-label { font-size: 11px; color: #555; margin-left: auto; }
+
+  /* MAIN LAYOUT */
+  .main-area {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* GRID */
+  .grid-wrap { flex: 1; overflow: auto; background: #000; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2px;
+    background: #000;
+    padding: 2px;
+  }
+
+  .cell {
+    background: #0d0d0d;
+    aspect-ratio: 16/9;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid #1a1a1a;
+    transition: border-color 0.2s;
+  }
+  .cell:hover { border-color: #333; }
+  .cell.active { border-color: #22c55e44; }
+  .cell.paused { border-color: #f59e0b44; }
+
+  .cell-inner {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 6px; padding: 8px;
+  }
+  .cell-num {
+    position: absolute; top: 6px; left: 8px;
+    font-size: 10px; color: #444; font-weight: 700; letter-spacing: 1px; z-index: 5;
+  }
+  .cell-proxy {
+    position: absolute; top: 6px; right: 8px;
+    font-size: 9px; color: #22c55e88; letter-spacing: 0.5px; z-index: 5;
+  }
+  .cell-icon {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 1px solid #2a2a2a;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: #444;
+    background: #161616;
+  }
+  .cell-url {
+    font-size: 9px; color: #444; text-align: center;
+    word-break: break-all; max-width: 90%; line-height: 1.4;
+  }
+
+  /* OVERLAY CONTROLS (aparecem ao hover) */
+  .cell-overlay {
+    position: absolute; inset: 0; z-index: 10;
+    opacity: 0; transition: opacity 0.2s;
+    pointer-events: none;
+  }
+  .cell:hover .cell-overlay { opacity: 1; pointer-events: all; }
+
+  /* Volume slider sobre o vídeo */
+  .vol-wrap {
+    position: absolute; left: 6px; bottom: 32px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .vol-label { font-size: 8px; color: #aaa; letter-spacing: 0.5px; }
+  .vol-slider {
+    -webkit-appearance: none;
+    width: 60px; height: 3px;
+    background: linear-gradient(to right, #22c55e var(--val,80%), #333 var(--val,80%));
+    border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #22c55e; cursor: pointer;
+  }
+
+  /* Botões de ação no hover */
+  .cell-actions {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    display: flex;
+    background: linear-gradient(transparent, #000000dd);
+    padding: 14px 6px 5px;
+    gap: 4px; justify-content: center;
+  }
+  .cell-btn {
+    background: #1a1a1a99; border: 1px solid #333;
+    color: #ccc; padding: 3px 7px; font-size: 9px;
+    border-radius: 3px; cursor: pointer; font-family: inherit;
+    letter-spacing: 0.5px; transition: all 0.1s;
+  }
+  .cell-btn:hover { background: #252525ee; border-color: #555; }
+  .cell-btn.play  { border-color: #22c55e66; color: #22c55e; }
+  .cell-btn.stop  { border-color: #ef444466; color: #ef4444; }
+  .cell-btn.pause { border-color: #f59e0b66; color: #f59e0b; }
+  .cell-btn.url   { border-color: #3b82f666; color: #3b82f6; }
+
+  /* Badge PAUSADO */
+  .pause-badge {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: #f59e0bcc; color: #000; font-size: 10px; font-weight: 700;
+    padding: 4px 10px; border-radius: 4px; letter-spacing: 2px;
+    display: none; z-index: 6; pointer-events: none;
+  }
+  .cell.paused .pause-badge { display: block; }
+
+  iframe.player {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    border: none; background: #000;
+  }
+
+  .loading-bar {
+    position: absolute; bottom: 0; left: 0; height: 2px;
+    background: #22c55e; width: 0%; transition: width 0.3s; z-index: 20;
+  }
+
+  /* CHAT PANEL */
+  .chat-panel {
+    width: 280px;
+    background: #0d0d0d;
+    border-left: 1px solid #1a1a1a;
+    display: flex; flex-direction: column;
+    transition: width 0.25s;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .chat-panel.hidden { width: 0; border-left: none; }
+
+  .chat-header {
+    padding: 10px 12px;
+    background: #111;
+    border-bottom: 1px solid #1a1a1a;
+    display: flex; justify-content: space-between; align-items: center;
+    flex-shrink: 0;
+  }
+  .chat-title { font-size: 11px; letter-spacing: 2px; color: #888; }
+  .chat-close {
+    background: none; border: none; color: #555; cursor: pointer;
+    font-size: 14px; line-height: 1; padding: 0 2px;
+  }
+  .chat-close:hover { color: #aaa; }
+
+  .chat-slot-select {
+    padding: 8px 12px; border-bottom: 1px solid #1a1a1a; flex-shrink: 0;
+  }
+  .chat-slot-select select {
+    width: 100%; background: #1a1a1a; border: 1px solid #333; color: #ddd;
+    padding: 4px 8px; font-size: 11px; font-family: inherit; border-radius: 4px; outline: none;
+  }
+
+  .chat-messages {
+    flex: 1; overflow-y: auto; padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 5px;
+    scroll-behavior: smooth;
+  }
+  .chat-messages::-webkit-scrollbar { width: 3px; }
+  .chat-messages::-webkit-scrollbar-track { background: #111; }
+  .chat-messages::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+  .chat-msg {
+    font-size: 10px; line-height: 1.5;
+    padding: 4px 8px; border-radius: 3px;
+    background: #141414; border: 1px solid #1e1e1e;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .chat-msg .msg-user { color: #22c55e; font-weight: 700; margin-right: 4px; }
+  .chat-msg .msg-text { color: #aaa; }
+  .chat-msg.mine .msg-user { color: #3b82f6; }
+  .chat-msg.system { border-color: #22c55e22; }
+  .chat-msg.system .msg-text { color: #22c55e88; font-style: italic; }
+
+  .chat-input-area {
+    padding: 8px 10px;
+    border-top: 1px solid #1a1a1a;
+    display: flex; gap: 6px; align-items: center;
+    flex-shrink: 0;
+  }
+  .chat-nick-area {
+    padding: 0 10px 6px;
+    border-bottom: 1px solid #1a1a1a;
+    flex-shrink: 0;
+  }
+  .chat-nick-area input {
+    width: 100%; background: #141414; border: 1px solid #222;
+    color: #22c55e; padding: 4px 8px; font-size: 10px;
+    font-family: inherit; border-radius: 3px; outline: none;
+  }
+  .chat-nick-area input::placeholder { color: #444; }
+  .chat-input {
+    flex: 1; background: #141414; border: 1px solid #222;
+    color: #ddd; padding: 5px 8px; font-size: 10px;
+    font-family: inherit; border-radius: 3px; outline: none;
+  }
+  .chat-input::placeholder { color: #444; }
+  .chat-input:focus { border-color: #333; }
+  .chat-send {
+    background: #1a1a1a; border: 1px solid #22c55e44; color: #22c55e;
+    padding: 5px 10px; font-size: 10px; border-radius: 3px;
+    cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  .chat-send:hover { background: #22c55e22; }
+
+  /* PROXY PANEL */
+  .proxy-panel {
+    background: #0f0f0f; border-top: 1px solid #1a1a1a;
+    padding: 8px 16px; flex-shrink: 0;
+  }
+  .proxy-title { font-size: 10px; color: #555; letter-spacing: 2px; margin-bottom: 6px; }
+  .proxy-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+  }
+  .proxy-item {
+    background: #141414; border: 1px solid #222;
+    border-radius: 3px; padding: 4px 8px;
+    font-size: 9px; color: #555; letter-spacing: 0.3px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .proxy-dot { width: 5px; height: 5px; border-radius: 50%; background: #22c55e; flex-shrink: 0; }
+  .proxy-ip { color: #666; font-family: 'Courier New', monospace; }
+
+  .footer {
+    padding: 6px 16px; background: #0a0a0a;
+    border-top: 1px solid #1a1a1a;
+    display: flex; justify-content: space-between; align-items: center;
+    flex-shrink: 0;
+  }
+  .footer-txt { font-size: 10px; color: #333; letter-spacing: 1px; }
+  .ip-badge {
+    font-size: 10px; color: #333; letter-spacing: 0.5px;
+    background: #141414; border: 1px solid #1e1e1e;
+    padding: 3px 8px; border-radius: 3px;
+  }
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <span class="logo">STREAM GRID</span>
+    <div class="proxy-status">
+      <div class="dot"></div>
+      <span class="status-txt">10 PROXIES ATIVOS &mdash; IP PROTEGIDO</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <select id="target-slot">
+      <option value="all">Todos os slots</option>
+      <option value="0">Slot 1</option><option value="1">Slot 2</option>
+      <option value="2">Slot 3</option><option value="3">Slot 4</option>
+      <option value="4">Slot 5</option><option value="5">Slot 6</option>
+      <option value="6">Slot 7</option><option value="7">Slot 8</option>
+      <option value="8">Slot 9</option><option value="9">Slot 10</option>
+    </select>
+    <input type="text" id="stream-url" placeholder="Cole o link da live (YouTube, Twitch...)" />
+    <button class="btn primary" onclick="loadStream()">&#9654; CARREGAR</button>
+    <button class="btn danger" onclick="stopAll()">&#9632; PARAR TUDO</button>
+    <button class="btn chat-toggle" onclick="toggleChat()">&#128172; CHAT</button>
+    <span class="slot-label" id="active-count">0/10 ativos</span>
+  </div>
+
+  <div class="main-area">
+    <div class="grid-wrap">
+      <div class="grid" id="grid"></div>
+
+      <div class="proxy-panel">
+        <div class="proxy-title">PROXIES CONFIGURADOS</div>
+        <div class="proxy-grid" id="proxy-grid"></div>
+      </div>
+
+      <div class="footer">
+        <span class="footer-txt">PROXY ROTATIVO &mdash; LOCALIZAÇÃO MASCARADA</span>
+        <span class="ip-badge">IP REAL: OCULTO &mdash; PROXY ATIVO</span>
+      </div>
+    </div>
+
+    <!-- CHAT PANEL -->
+    <div class="chat-panel" id="chat-panel">
+      <div class="chat-header">
+        <span class="chat-title">CHAT AO VIVO</span>
+        <button class="chat-close" onclick="toggleChat()">✕</button>
+      </div>
+      <div class="chat-nick-area">
+        <input type="text" id="chat-nick" placeholder="Seu apelido..." value="Viewer" maxlength="20" />
+      </div>
+      <div class="chat-slot-select">
+        <select id="chat-slot-sel" onchange="switchChatSlot()">
+          <option value="global">💬 Chat Global</option>
+          <option value="0">Slot 1</option><option value="1">Slot 2</option>
+          <option value="2">Slot 3</option><option value="3">Slot 4</option>
+          <option value="4">Slot 5</option><option value="5">Slot 6</option>
+          <option value="6">Slot 7</option><option value="7">Slot 8</option>
+          <option value="8">Slot 9</option><option value="9">Slot 10</option>
+        </select>
+      </div>
+      <div class="chat-messages" id="chat-messages"></div>
+      <div class="chat-input-area">
+        <input class="chat-input" id="chat-input" type="text" placeholder="Digite uma mensagem..." maxlength="200"
+          onkeydown="if(event.key==='Enter') sendChat()" />
+        <button class="chat-send" onclick="sendChat()">ENVIAR</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const proxies = [
+  { ip: "31.59.20.176",    port: 6754, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "198.23.239.134",  port: 6540, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "45.38.107.97",    port: 6014, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "107.172.163.27",  port: 6543, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "198.105.121.200", port: 6462, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "216.10.27.159",   port: 6837, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "142.111.67.146",  port: 5611, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "191.96.254.138",  port: 6185, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "31.58.9.4",       port: 6077, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+  { ip: "23.26.71.145",    port: 5628, user: "njbuphcm", pass: "8nz1znr5vsdw" },
+];
+
+const slots = Array.from({length:10}, () => ({ url: null, active: false, paused: false, volume: 80 }));
+
+// CHAT DATA
+const chatLogs = { global: [] };
+for (let i = 0; i < 10; i++) chatLogs[i] = [];
+let currentChatSlot = 'global';
+let chatVisible = true;
+
+// Fake names for simulated messages
+const fakeUsers = ['xGamer99','StreamFan','ProViewer','L1veWatch3r','TwitchLurk','CoolDude','NightWatcher','AlphaUser','BetaTester','ZetaFan'];
+
+function buildGrid() {
+  const grid = document.getElementById('grid');
+  const pg = document.getElementById('proxy-grid');
+  grid.innerHTML = '';
+  pg.innerHTML = '';
+
+  for (let i = 0; i < 10; i++) {
+    const p = proxies[i];
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.id = 'cell-' + i;
+    cell.innerHTML = `
+      <div class="cell-inner" id="inner-${i}">
+        <div class="cell-num">#${String(i+1).padStart(2,'0')}</div>
+        <div class="cell-proxy">${p.ip.split('.').slice(0,2).join('.')}.*.*</div>
+        <div class="cell-icon">&#9654;</div>
+        <div class="cell-url" id="url-${i}">sem live</div>
+      </div>
+      <div class="pause-badge">⏸ PAUSADO</div>
+      <div class="loading-bar" id="bar-${i}"></div>
+      <div class="cell-overlay">
+        <div class="vol-wrap">
+          <span class="vol-label">VOL</span>
+          <input type="range" class="vol-slider" id="vol-${i}" min="0" max="100" value="80"
+            style="--val:80%"
+            oninput="setVolume(${i}, this.value)"
+            onmousedown="event.stopPropagation()"
+          />
+        </div>
+        <div class="cell-actions">
+          <button class="cell-btn url" onclick="promptLoad(${i})">&#9654; URL</button>
+          <button class="cell-btn pause" id="pause-btn-${i}" onclick="togglePause(${i})">⏸ PAUSAR</button>
+          <button class="cell-btn stop" onclick="stopSlot(${i})">&#9632; PARAR</button>
+        </div>
+      </div>
+    `;
+    grid.appendChild(cell);
+
+    const pi = document.createElement('div');
+    pi.className = 'proxy-item';
+    pi.innerHTML = `<div class="proxy-dot"></div><span class="proxy-ip">${p.ip}:${p.port}</span>`;
+    pg.appendChild(pi);
+  }
+}
+
+function embedUrl(rawUrl) {
+  if (!rawUrl) return null;
+  let url = rawUrl.trim();
+  if (url.includes('youtube.com/watch') || url.includes('youtu.be/')) {
+    let vid = '';
+    if (url.includes('youtu.be/')) vid = url.split('youtu.be/')[1].split('?')[0];
+    else { const m = url.match(/v=([^&]+)/); if (m) vid = m[1]; }
+    return vid ? `https://www.youtube.com/embed/${vid}?autoplay=1&mute=0&enablejsapi=1` : null;
+  }
+  if (url.includes('twitch.tv/')) {
+    const ch = url.split('twitch.tv/')[1].split('/')[0].split('?')[0];
+    return `https://player.twitch.tv/?channel=${ch}&parent=${location.hostname}&autoplay=true`;
+  }
+  return url;
+}
+
+function loadStream() {
+  const slot = document.getElementById('target-slot').value;
+  const url = document.getElementById('stream-url').value.trim();
+  if (!url) return;
+  if (slot === 'all') {
+    for (let i = 0; i < 10; i++) loadSlot(i, url);
+  } else {
+    loadSlot(parseInt(slot), url);
+  }
+  document.getElementById('stream-url').value = '';
+}
+
+function loadSlot(i, rawUrl) {
+  const embed = embedUrl(rawUrl);
+  if (!embed) { alert('URL não reconhecida. Use YouTube, Twitch ou M3U8.'); return; }
+
+  const cell = document.getElementById('cell-' + i);
+  cell.classList.add('active');
+  cell.classList.remove('paused');
+  slots[i] = { url: rawUrl, active: true, paused: false, volume: slots[i].volume };
+
+  const bar = document.getElementById('bar-' + i);
+  bar.style.width = '0%';
+  setTimeout(() => bar.style.width = '60%', 100);
+  setTimeout(() => bar.style.width = '100%', 700);
+  setTimeout(() => bar.style.width = '0%', 1200);
+
+  document.getElementById('inner-' + i).style.display = 'none';
+
+  const existing = cell.querySelector('iframe.player');
+  if (existing) existing.remove();
+
+  const iframe = document.createElement('iframe');
+  iframe.className = 'player';
+  iframe.id = 'iframe-' + i;
+  iframe.src = embed;
+  iframe.allow = 'autoplay; fullscreen; encrypted-media';
+  iframe.allowFullscreen = true;
+  cell.insertBefore(iframe, cell.querySelector('.cell-overlay'));
+
+  // Update pause button
+  document.getElementById('pause-btn-' + i).textContent = '⏸ PAUSAR';
+
+  updateCount();
+  addChatMsg(i, 'SISTEMA', `Slot ${i+1} conectado`, true);
+}
+
+function stopSlot(i) {
+  const cell = document.getElementById('cell-' + i);
+  cell.classList.remove('active', 'paused');
+  const iframe = cell.querySelector('iframe.player');
+  if (iframe) iframe.remove();
+  document.getElementById('inner-' + i).style.display = '';
+  document.getElementById('url-' + i).textContent = 'sem live';
+  slots[i] = { url: null, active: false, paused: false, volume: slots[i].volume };
+  updateCount();
+}
+
+function stopAll() {
+  for (let i = 0; i < 10; i++) stopSlot(i);
+}
+
+function promptLoad(i) {
+  const url = prompt(`Slot ${i+1} — Cole o link da live:`);
+  if (url) loadSlot(i, url);
+}
+
+// PAUSE / PLAY
+function togglePause(i) {
+  if (!slots[i].active) return;
+  const iframe = document.getElementById('iframe-' + i);
+  const cell = document.getElementById('cell-' + i);
+  const btn = document.getElementById('pause-btn-' + i);
+
+  if (!slots[i].paused) {
+    // PAUSE: try postMessage for YouTube
+    if (iframe) {
+      try {
+        iframe.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+      } catch(e) {}
+      // For non-YouTube: overlay a transparent div to block interaction
+      iframe.style.pointerEvents = 'none';
+    }
+    slots[i].paused = true;
+    cell.classList.add('paused');
+    btn.textContent = '▶ RETOMAR';
+  } else {
+    // RESUME
+    if (iframe) {
+      try {
+        iframe.contentWindow.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
+      } catch(e) {}
+      iframe.style.pointerEvents = '';
+    }
+    slots[i].paused = false;
+    cell.classList.remove('paused');
+    btn.textContent = '⏸ PAUSAR';
+  }
+}
+
+// VOLUME
+function setVolume(i, val) {
+  slots[i].volume = parseInt(val);
+  const slider = document.getElementById('vol-' + i);
+  slider.style.setProperty('--val', val + '%');
+
+  const iframe = document.getElementById('iframe-' + i);
+  if (iframe) {
+    // YouTube postMessage volume (0-100)
+    try {
+      iframe.contentWindow.postMessage(
+        `{"event":"command","func":"setVolume","args":[${val}]}`, '*'
+      );
+    } catch(e) {}
+  }
+}
+
+function updateCount() {
+  const count = slots.filter(s => s.active).length;
+  document.getElementById('active-count').textContent = count + '/10 ativos';
+}
+
+// =====================
+// CHAT SYSTEM
+// =====================
+function toggleChat() {
+  chatVisible = !chatVisible;
+  document.getElementById('chat-panel').classList.toggle('hidden', !chatVisible);
+}
+
+function switchChatSlot() {
+  const sel = document.getElementById('chat-slot-sel').value;
+  currentChatSlot = sel === 'global' ? 'global' : parseInt(sel);
+  renderChat();
+}
+
+function renderChat() {
+  const container = document.getElementById('chat-messages');
+  const log = chatLogs[currentChatSlot] || [];
+  container.innerHTML = '';
+  log.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'chat-msg' + (m.mine ? ' mine' : '') + (m.system ? ' system' : '');
+    div.innerHTML = `<span class="msg-user">${escHtml(m.user)}:</span><span class="msg-text">${escHtml(m.text)}</span>`;
+    container.appendChild(div);
+  });
+  container.scrollTop = container.scrollHeight;
+}
+
+function addChatMsg(slot, user, text, system=false, mine=false) {
+  const msg = { user, text, system, mine, ts: Date.now() };
+  // Add to slot log
+  if (!chatLogs[slot]) chatLogs[slot] = [];
+  chatLogs[slot].push(msg);
+  if (chatLogs[slot].length > 200) chatLogs[slot].shift();
+  // Also add to global
+  if (slot !== 'global') {
+    chatLogs['global'].push({ ...msg, user: `[S${slot+1}] ${user}` });
+    if (chatLogs['global'].length > 300) chatLogs['global'].shift();
+  }
+  // Re-render if viewing this slot or global
+  if (currentChatSlot === slot || currentChatSlot === 'global') renderChat();
+}
+
+function sendChat() {
+  const input = document.getElementById('chat-input');
+  const nick = document.getElementById('chat-nick').value.trim() || 'Viewer';
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+
+  const slot = currentChatSlot;
+  addChatMsg(slot, nick, text, false, true);
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Simulate fake chat messages for active slots
+function simulateChatMessages() {
+  for (let i = 0; i < 10; i++) {
+    if (slots[i].active && !slots[i].paused && Math.random() < 0.3) {
+      const user = fakeUsers[Math.floor(Math.random() * fakeUsers.length)];
+      const msgs = [
+        'kkkkk que cena', 'VAMOS!!!', 'isso foi incrível', 'caramba',
+        'streamando forte', 'chega mais', 'que live boa', 'PogChamp',
+        'vai vai vai', 'top demais', 'insane play', 'que fase essa',
+        '👏👏👏', 'KKKK', 'olha isso', 'não acredito'
+      ];
+      const text = msgs[Math.floor(Math.random() * msgs.length)];
+      addChatMsg(i, user, text);
+    }
+  }
+}
+
+// Init
+buildGrid();
+addChatMsg('global', 'SISTEMA', 'Stream Grid iniciado. Carregue uma live para começar!', true);
+
+// Simulate chat activity every 3-7s
+setInterval(simulateChatMessages, 3000 + Math.random() * 4000);
+setInterval(simulateChatMessages, 5000 + Math.random() * 3000);
+</script>
+</body>
+</html>
